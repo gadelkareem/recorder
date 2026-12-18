@@ -25,6 +25,9 @@ services:
       GDRIVE_FOLDER_ID: ${GDRIVE_FOLDER_ID:-}
       GDRIVE_REMOTE: ${GDRIVE_REMOTE:-gdrive}
       GDRIVE_DEVICE: ${GDRIVE_DEVICE:-phone}
+      # Optional: keep a text copy of every transcript in a Google Drive folder (README, Transcripts in Google Drive).
+      TRANSCRIPTS_REMOTE: ${TRANSCRIPTS_REMOTE:-}
+      TRANSCRIPTS_PATH: ${TRANSCRIPTS_PATH:-Recorder transcripts}
     volumes:
       - ./library:/app/library
       - models:/models

@@ -20,6 +20,6 @@ ENV HF_HOME=/models \
     PATH=/opt/conda/bin:$PATH
 
 WORKDIR /app
-COPY --chown=$MAMBA_USER:$MAMBA_USER sync.py summarize.py diarize.py gdrive.py rename.py mcp_server.py mcp_http.py loop.py viewer.html ./
+COPY --chown=$MAMBA_USER:$MAMBA_USER sync.py summarize.py diarize.py gdrive.py drive_export.py rename.py mcp_server.py mcp_http.py loop.py viewer.html ./
 
 CMD ["python", "loop.py"]
