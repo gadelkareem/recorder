@@ -1,5 +1,7 @@
 """The Google Drive source, with a made-up Drive: rclone and ffprobe are never run."""
 import json
+import shutil
+import subprocess
 
 import pytest
 
@@ -143,3 +145,134 @@ def test_untitled_drive_recording_gets_a_hint_title(library):
     assert entry["title"] == "No summary · buy milk"
     text = (library / entry["transcript"]).read_text(encoding="utf-8")
     assert "Google Drive (phone), file id AAA111" in text and "Plaud id" not in text
+
+
+# ----------------------------------------------------------------------------- videos
+@pytest.fixture
+def video(monkeypatch):
+    """Files named *.mov are videos with AAC sound; ffmpeg is replaced by a recorder."""
+    state = {"kinds": {}, "extracted": []}
+
+    def kind_of(path):
+        for marker, kind in state["kinds"].items():
+            if marker in path.name:
+                return kind
+        return ("video", "aac") if path.suffix == ".mov" else ("audio", "")
+
+    def extract_audio(src, dest, codec=""):
+        state["extracted"].append((src.name, dest.suffix, codec))
+        dest.write_bytes(b"sound of " + src.read_bytes())
+
+    monkeypatch.setattr(gdrive, "kind_of", kind_of)
+    monkeypatch.setattr(gdrive, "extract_audio", extract_audio)
+    return state
+
+
+def test_video_files_are_listed(drive):
+    drive["files"] = [drive_file("V1", "Clip.MOV", "v1"), drive_file("V2", "talk.mkv", "v2"),
+                      drive_file("A1", "memo.m4a", "a1"), drive_file("X", "slides.pdf", "x")]
+    assert [f["id"] for f in gdrive.list_files()] == ["V1", "V2", "A1"]
+
+
+def test_video_keeps_only_its_sound(library, drive, video):
+    drive["files"] = [drive_file("VID111", "Screen Recording.mov", "v1")]
+    manifest = {}
+    assert sync.fetch_gdrive(manifest) == 1
+    entry = manifest["gdrive-VID111"]
+    assert entry["video"] is True and entry["origin"] == "gdrive" and entry["md5"] == "v1"
+    assert entry["audio"].endswith(".m4a")
+    assert (library / entry["audio"]).read_bytes() == b"sound of audio VID111"
+    assert video["extracted"] == [(".gdrive-VID111.mov", ".m4a", "aac")]
+    # The video itself and the working files are gone.
+    assert [p.name for p in (library / "audio").iterdir()] == [entry["audio"].split("/")[1]]
+    assert "source" not in entry  # so the normal passes transcribe it
+    assert sync.fetch_gdrive(sync.load_manifest()) == 0 and drive["downloads"] == ["VID111"]
+
+
+def test_audio_files_are_not_marked_as_video(library, drive, video):
+    drive["files"] = [drive_file("AAA111", "Recording.m4a", "m1")]
+    manifest = {}
+    sync.fetch_gdrive(manifest)
+    assert "video" not in manifest["gdrive-AAA111"] and video["extracted"] == []
+
+
+def test_mp4_with_pictures_is_a_video(library, drive, video):
+    video["kinds"]["MP4VID"] = ("video", "opus")
+    drive["files"] = [drive_file("MP4VID", "call.mp4", "v2")]
+    manifest = {}
+    sync.fetch_gdrive(manifest)
+    assert manifest["gdrive-MP4VID"]["video"] is True and manifest["gdrive-MP4VID"]["audio"].endswith(".m4a")
+    assert video["extracted"] == [(".gdrive-MP4VID.mp4", ".m4a", "opus")]
+
+
+def test_silent_video_is_skipped_once_and_later_files_still_import(library, drive, video):
+    video["kinds"]["MUTE"] = ("silent", "")
+    drive["files"] = [drive_file("MUTE", "timelapse.mov", "v3"), drive_file("AAA111", "Recording.m4a", "m1")]
+    manifest = {}
+    assert sync.fetch_gdrive(manifest) == 1 and list(manifest) == ["gdrive-AAA111"]
+    assert gdrive.skipped(library / "data") == {"MUTE": "the video has no sound"}
+    assert list((library / "audio").iterdir()) == [library / manifest["gdrive-AAA111"]["audio"]]
+    assert sync.fetch_gdrive(manifest) == 0
+    assert drive["downloads"] == ["MUTE", "AAA111"]  # not downloaded a second time
+
+
+def test_unreadable_video_is_skipped_with_the_reason(library, drive, video, monkeypatch):
+    def broken(src, dest, codec=""):
+        dest.write_bytes(b"half")
+        raise gdrive.DriveError("ffmpeg could not take the sound out of the video: moov atom not found")
+
+    monkeypatch.setattr(gdrive, "extract_audio", broken)
+    drive["files"] = [drive_file("BAD", "broken.mov", "v4")]
+    manifest = {}
+    assert sync.fetch_gdrive(manifest) == 0 and manifest == {}
+    assert "moov atom" in gdrive.skipped(library / "data")["BAD"]
+    assert list((library / "audio").iterdir()) == []
+
+
+def test_video_is_shown_as_one(library):
+    entry = {"id": "gdrive-V", "base": "b", "name": "Clip", "origin": "gdrive", "device": "phone",
+             "gdrive_id": "V", "source": "whisper", "video": True}
+    sync.write_transcript(entry, [{"s": 0, "e": 1, "sp": "", "t": "hello"}], "")
+    assert "Google Drive (phone, video), file id V" in (library / entry["transcript"]).read_text(encoding="utf-8")
+    import mcp_server
+    assert mcp_server._brief(entry)["from_video"] is True
+    assert mcp_server._brief({"id": "p"})["from_video"] is False
+
+
+def test_extension_decides_when_the_file_cannot_be_read(tmp_path, monkeypatch):
+    monkeypatch.setattr(gdrive, "_streams", lambda path: None)
+    assert gdrive.kind_of(tmp_path / "a.mov") == ("video", "")
+    assert gdrive.kind_of(tmp_path / "a.mp4") == ("audio", "")
+
+
+def test_cover_art_is_not_a_video_track(tmp_path, monkeypatch):
+    streams = [{"codec_type": "audio", "codec_name": "mp3"},
+               {"codec_type": "video", "codec_name": "mjpeg", "disposition": {"attached_pic": 1}}]
+    monkeypatch.setattr(gdrive, "_streams", lambda path: streams)
+    assert gdrive.kind_of(tmp_path / "song.mp3") == ("audio", "mp3")
+    streams[1]["disposition"]["attached_pic"] = 0
+    assert gdrive.kind_of(tmp_path / "clip.mp4") == ("video", "mp3")
+    monkeypatch.setattr(gdrive, "_streams", lambda path: [{"codec_type": "video", "codec_name": "h264"}])
+    assert gdrive.kind_of(tmp_path / "mute.mp4") == ("silent", "")
+
+
+@pytest.mark.skipif(not (shutil.which("ffmpeg") and shutil.which("ffprobe")), reason="needs ffmpeg")
+@pytest.mark.parametrize("codec, name", [("aac", "clip.mp4"), ("libmp3lame", "clip.mkv")])
+def test_real_ffmpeg_takes_the_sound_out(tmp_path, codec, name):
+    """A two-second made-up video (test pattern and a tone), through the real tools."""
+    clip = tmp_path / name
+    made = subprocess.run(
+        ["ffmpeg", "-nostdin", "-v", "error", "-f", "lavfi", "-i", "testsrc=duration=2:size=160x120:rate=10",
+         "-f", "lavfi", "-i", "sine=frequency=440:duration=2", "-c:v", "mpeg4", "-c:a", codec,
+         "-metadata", "creation_time=2026-03-04T08:15:00Z", "-shortest", str(clip)],
+        capture_output=True, text=True)
+    if made.returncode:
+        pytest.skip("this ffmpeg build cannot make the sample: " + made.stderr[-200:])
+    kind, found = gdrive.kind_of(clip)
+    assert kind == "video" and found
+    sound = tmp_path / "sound.m4a"
+    gdrive.extract_audio(clip, sound, found)
+    assert gdrive.kind_of(sound)[0] == "audio"
+    created, duration_ms = gdrive.probe(sound)
+    assert 1500 < duration_ms < 2600 and created.startswith("2026-03-04T08:15:00")
+    assert [p.name for p in tmp_path.iterdir() if ".part" in p.name] == []

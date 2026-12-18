@@ -74,6 +74,8 @@ def _brief(entry: dict) -> dict:
         # Where the audio came from: "plaud", or "gdrive" with the device ("phone", "watch", ...).
         "origin": entry.get("origin") or "plaud",
         "device": entry.get("device") or "",
+        # True when the file in Drive was a video: only its sound was kept and transcribed.
+        "from_video": bool(entry.get("video")),
     }
 
 

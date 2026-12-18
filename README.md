@@ -41,10 +41,11 @@ The recordings in the screenshots are invented examples.
   speaker, play from any timestamp, copy a transcript as text. Recordings still being
   downloaded, transcribed or summarised are listed with their status, and the page
   refreshes itself. Light and dark mode.
-- **Recordings from other devices too (optional).** Audio files dropped in a Google Drive
-  folder (a phone's or an Apple Watch's voice memos, for example) are downloaded read-only
-  and handled like Plaud recordings: local transcript, speakers, title, summary, tags. They
-  keep the time they were recorded, and Apple Watch memos are labelled `watch`. See
+- **Recordings from other devices too (optional).** Audio and video files dropped in a
+  Google Drive folder (a phone's or an Apple Watch's voice memos, screen or camera
+  recordings, for example) are downloaded read-only and handled like Plaud recordings: local
+  transcript, speakers, title, summary, tags. Of a video only the sound is kept. They keep
+  the time they were recorded, and Apple Watch memos are labelled `watch`. See
   [Google Drive folder](#google-drive-folder-optional).
 - **Name the speakers.** Rename "Speaker 1" to a person's name in the viewer; the
   transcript files change with it. See [Renaming speakers](#renaming-speakers).
@@ -227,8 +228,8 @@ and carries on.
 ## Google Drive folder (optional)
 
 Recordings made with something else (a phone's or a watch's voice recorder, for example)
-can join the same library: put the audio files in a Google Drive folder and every run
-downloads the new ones. They are then handled like a Plaud recording without a Plaud
+can join the same library: put the audio or video files in a Google Drive folder and every
+run downloads the new ones. They are then handled like a Plaud recording without a Plaud
 transcript: local Whisper, speaker labels, title, summary and tags. Nothing in Drive is
 changed or deleted.
 
@@ -295,6 +296,13 @@ The feature is off until `GDRIVE_FOLDER_ID` is set. Downloads are done by
   the file's modified time in Drive.
 - The viewer and the MCP server show these recordings as "From Google Drive" with the
   device label; searching for the label finds them.
+- Videos (`.mov`, `.mkv`, `.webm`, `.avi`, ... and `.mp4` files that hold pictures) are
+  transcribed too. Only the sound is kept, as an `.m4a` file: ffmpeg copies the audio track
+  (AAC, ALAC) or converts it to AAC, then the downloaded video is deleted. The video needs
+  as much free disk space as its size while it is handled. The viewer marks these "video".
+- A video without sound, or one ffmpeg cannot read, is skipped and not downloaded again; it
+  is listed with the reason in `library/data/gdrive_skipped.json`. Remove its line there to
+  try it again.
 - Deleting a file in Drive does not remove it from the library.
 
 ## Renaming speakers
