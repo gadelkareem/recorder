@@ -338,7 +338,7 @@ def write_transcript(entry: dict, segments: list[dict], summary: str) -> None:
         f"- Duration: {fmt_clock(entry.get('duration_ms') or 0)}",
         f"- Audio: ../{entry['audio']}" if entry.get("audio") else "- Audio: not downloaded",
         f"- Transcript by: {source}" + (f" ({entry['language']})" if entry.get("language") else ""),
-        (f"- Source: Google Drive ({entry.get('device') or 'unknown device'}), file id {entry.get('gdrive_id')}"
+        (f"- Source: Google Drive ({entry.get('device') or 'unknown device'}{', video' if entry.get('video') else ''}), file id {entry.get('gdrive_id')}"
          if entry.get("origin") == "gdrive" else f"- Plaud id: {entry['id']}"),
         "",
     ]
@@ -685,16 +685,18 @@ def fetch_new(manifest: dict, since_ms: int | None, args) -> None:
 
 
 def fetch_gdrive(manifest: dict, limit: int | None = None) -> int:
-    """Download audio files that are new in the Google Drive folder (see gdrive.py).
+    """Download audio and video files that are new in the Google Drive folder (see gdrive.py).
 
     Only downloads and lists them; the normal passes transcribe them like any recording
-    without a Plaud transcript. Nothing in Drive is changed. Returns how many were added.
+    without a Plaud transcript. Of a video only the sound is kept. Nothing in Drive is
+    changed. Returns how many were added.
     """
     import gdrive
 
     if not gdrive.enabled():
         return 0
     seen, by_md5 = gdrive.known(manifest)
+    seen.update(gdrive.skipped(DATA_DIR))  # videos without sound, or that ffmpeg could not read
     added = 0
     for item in gdrive.list_files():
         if item["id"] in seen:
@@ -711,25 +713,45 @@ def fetch_gdrive(manifest: dict, limit: int | None = None) -> int:
         AUDIO_DIR.mkdir(parents=True, exist_ok=True)
         ext = Path(item["name"]).suffix.lower()
         tmp = AUDIO_DIR / f".gdrive-{item['id']}{ext}"
+        sound = AUDIO_DIR / f".gdrive-{item['id']}.sound.m4a"  # a video's audio track, while it is made
         try:
             gdrive.download(item["id"], tmp)
+            kind, codec = gdrive.kind_of(tmp)
+            # Time, length and device are read from the downloaded file itself, before a video is dropped.
             rec = gdrive.recording_for(item, tmp)
+            device = gdrive.device_of(item["path"], tmp)
+            ready = tmp
+            if kind != "audio":
+                try:
+                    if kind == "silent":
+                        raise gdrive.DriveError("the video has no sound")
+                    gdrive.extract_audio(tmp, sound, codec)
+                except gdrive.DriveError as err:  # the same file would fail again: skip it for good
+                    gdrive.remember_skipped(DATA_DIR, item["id"], str(err))
+                    seen.add(item["id"])
+                    log(f"    Google Drive: {item['path']} skipped: {err}")
+                    continue
+                ready, ext = sound, ".m4a"
             entry = {"id": rec["id"]}
             update_entry(entry, rec)
             rel = f"audio/{entry['base']}{ext}"
-            os.replace(tmp, LIBRARY / rel)
-            entry.update(audio=rel, origin="gdrive", device=gdrive.device_of(item["path"], LIBRARY / rel),
+            os.replace(ready, LIBRARY / rel)
+            entry.update(audio=rel, origin="gdrive", device=device,
                          gdrive_id=item["id"], gdrive_path=item["path"], md5=item["md5"],
                          checked_at=datetime.now(timezone.utc).isoformat(timespec="seconds"))
+            if kind == "video":
+                entry["video"] = True  # only its sound is in the library
             manifest[entry["id"]] = entry
             seen.add(item["id"])
             if item["md5"]:
                 by_md5[item["md5"]] = entry
             added += 1
             save_manifest(manifest)
-            log(f"    Google Drive: new recording fetched: {entry['base']} ({entry['device']})")
+            log(f"    Google Drive: new {'video' if kind == 'video' else 'recording'} fetched: "
+                f"{entry['base']} ({entry['device']})")
         finally:
             tmp.unlink(missing_ok=True)
+            sound.unlink(missing_ok=True)
     return added
 
 

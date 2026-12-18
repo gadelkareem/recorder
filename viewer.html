@@ -214,7 +214,7 @@
     var tags = it.tags || [];
     for (var i = 0; i < activeTags.length; i++) if (tags.indexOf(activeTags[i]) === -1) return false;
     if (!query) return true;
-    var hay = ((it.title || "") + " " + (it.name || "") + " " + (it.start_local || "") + " " + (it.base || "") + " " + (it.tags || []).join(" ") + " " + (it.device || "")).toLowerCase();
+    var hay = ((it.title || "") + " " + (it.name || "") + " " + (it.start_local || "") + " " + (it.base || "") + " " + (it.tags || []).join(" ") + " " + (it.device || "") + (it.video ? " video" : "")).toLowerCase();
     return hay.indexOf(query) !== -1 || textOf(it).indexOf(query) !== -1;
   }
 
@@ -419,7 +419,7 @@
     if (it.progress) facts.appendChild(statusTag(it));
     if (!it.progress || sourceOf(it) !== "none")
       facts.appendChild(el("span", "tag " + sourceOf(it), "Transcript: " + LABEL[sourceOf(it)] + (it.language ? " (" + it.language + ")" : "")));
-    if (it.origin === "gdrive") facts.appendChild(el("span", "tag", "From Google Drive" + (it.device ? " (" + it.device + ")" : "")));
+    if (it.origin === "gdrive") facts.appendChild(el("span", "tag", "From Google Drive" + (it.device ? " (" + it.device + (it.video ? ", video" : "") + ")" : (it.video ? " (video)" : ""))));
     if (it.audio) facts.appendChild(el("code", null, it.audio));
     if (it.transcript) facts.appendChild(el("code", null, it.transcript));
     doc.appendChild(facts);

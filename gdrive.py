@@ -1,8 +1,12 @@
 #!/usr/bin/env python3
-"""Optional second source: audio files in a Google Drive folder (phone or watch voice
-recordings, for example). New files are downloaded into the library and then handled
-exactly like a Plaud recording that has no Plaud transcript: local Whisper, speaker
-labels, title, summary and tags.
+"""Optional second source: audio and video files in a Google Drive folder (phone or watch
+voice recordings, screen or camera recordings, for example). New files are downloaded into
+the library and then handled exactly like a Plaud recording that has no Plaud transcript:
+local Whisper, speaker labels, title, summary and tags.
+
+Of a video only the sound is kept: ffmpeg copies the audio track out (or converts it to
+AAC) and the downloaded video is deleted, so the library stays small. A video without
+sound, or one ffmpeg cannot read, is skipped and not downloaded again.
 
 Off unless GDRIVE_FOLDER_ID is set. The download is done by rclone (https://rclone.org),
 which must have a Google Drive remote; make it with the read-only scope
@@ -29,6 +33,13 @@ from datetime import datetime, timezone
 from pathlib import Path
 
 AUDIO_EXTENSIONS = {".m4a", ".mp3", ".wav", ".aac", ".ogg", ".opus", ".flac", ".mp4", ".caf", ".amr", ".3gp", ".wma", ".qta"}
+# Always video. ".mp4" and ".3gp" can be either, so those are decided by looking inside the file.
+VIDEO_EXTENSIONS = {".mov", ".m4v", ".mkv", ".webm", ".avi", ".wmv", ".mpg", ".mpeg", ".mts", ".m2ts", ".flv", ".3g2"}
+MEDIA_EXTENSIONS = AUDIO_EXTENSIONS | VIDEO_EXTENSIONS
+# Audio codecs that can be copied into an .m4a file as they are; anything else is converted to AAC.
+M4A_CODECS = {"aac", "alac"}
+SKIPPED_FILE = "gdrive_skipped.json"
+EXTRACT_TIMEOUT = 3600
 ID_PREFIX = "gdrive-"
 LIST_TIMEOUT = 300
 DOWNLOAD_TIMEOUT = 3600
@@ -66,12 +77,12 @@ def _rclone(*args: str, timeout: int) -> str:
 
 
 def list_files() -> list[dict]:
-    """Audio files in the folder and its subfolders: {id, name, path, size, md5, modified}."""
+    """Audio and video files in the folder and its subfolders: {id, name, path, size, md5, modified}."""
     out = _rclone("lsjson", "--recursive", "--files-only", "--hash", "--fast-list",
                   "--drive-root-folder-id", folder_id(), _remote(), timeout=LIST_TIMEOUT)
     files = []
     for item in json.loads(out or "[]"):
-        if not item.get("ID") or Path(item.get("Name") or "").suffix.lower() not in AUDIO_EXTENSIONS:
+        if not item.get("ID") or Path(item.get("Name") or "").suffix.lower() not in MEDIA_EXTENSIONS:
             continue
         files.append({
             "id": item["ID"],
@@ -95,6 +106,84 @@ def download(file_id: str, dest: Path) -> None:
         os.replace(part, dest)
     finally:
         part.unlink(missing_ok=True)
+
+
+def _streams(path: Path) -> list[dict] | None:
+    """The file's streams as ffprobe lists them; None when ffprobe is missing or cannot read it."""
+    exe = shutil.which("ffprobe")
+    if not exe:
+        return None
+    try:
+        done = subprocess.run(
+            [exe, "-v", "error", "-show_entries", "stream=codec_type,codec_name:stream_disposition=attached_pic",
+             "-of", "json", str(path)],
+            capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=120)
+        streams = json.loads(done.stdout or "{}").get("streams")
+    except (OSError, ValueError, subprocess.TimeoutExpired):
+        return None
+    return streams if done.returncode == 0 and isinstance(streams, list) and streams else None
+
+
+def kind_of(path: Path) -> tuple[str, str]:
+    """("audio" | "video" | "silent", codec of the first audio track or "").
+
+    "video" is a file with moving pictures and sound, "silent" one with pictures only.
+    Cover art in a music or voice-memo file is not a video track. When the file cannot be
+    looked into, the file extension decides.
+    """
+    streams = _streams(path)
+    if streams is None:
+        return ("video" if path.suffix.lower() in VIDEO_EXTENSIONS else "audio"), ""
+    codec = next((str(s.get("codec_name") or "") for s in streams if s.get("codec_type") == "audio"), None)
+    pictures = any(s.get("codec_type") == "video" and not (s.get("disposition") or {}).get("attached_pic")
+                   for s in streams)
+    if not pictures:
+        return "audio", codec or ""
+    return ("video", codec) if codec is not None else ("silent", "")
+
+
+def extract_audio(video: Path, dest: Path, codec: str = "") -> None:
+    """Write the video's first audio track to `dest` (an .m4a file), keeping the file's
+    own tags (the recording time among them). AAC and ALAC are copied without loss;
+    other codecs are converted to AAC."""
+    exe = shutil.which("ffmpeg")
+    if not exe:
+        raise DriveError("ffmpeg is not installed (it is in environment.yml; update the conda environment)")
+    part = dest.with_name(dest.stem + ".part" + dest.suffix)  # ffmpeg picks the format from the suffix
+    part.unlink(missing_ok=True)
+    encode = ["-c:a", "copy"] if codec.lower() in M4A_CODECS else ["-c:a", "aac", "-b:a", "128k"]
+    try:
+        try:
+            done = subprocess.run(
+                [exe, "-nostdin", "-v", "error", "-y", "-i", str(video), "-vn", "-sn", "-dn", "-map", "0:a:0",
+                 "-map_metadata", "0", *encode, "-movflags", "+faststart", str(part)],
+                capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=EXTRACT_TIMEOUT)
+        except subprocess.TimeoutExpired:
+            raise DriveError(f"ffmpeg timed out after {EXTRACT_TIMEOUT}s") from None
+        if done.returncode or not part.is_file() or not part.stat().st_size:
+            lines = [line for line in done.stderr.strip().splitlines() if line.strip()]
+            raise DriveError(f"ffmpeg could not take the sound out of the video: {lines[-1] if lines else 'no message'}")
+        os.replace(part, dest)
+    finally:
+        part.unlink(missing_ok=True)
+
+
+def skipped(data_dir: Path) -> dict[str, str]:
+    """Drive ids that will never be imported (a video without sound, ...), with the reason."""
+    try:
+        found = json.loads((data_dir / SKIPPED_FILE).read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return {}
+    return {str(k): str(v) for k, v in found.items()} if isinstance(found, dict) else {}
+
+
+def remember_skipped(data_dir: Path, file_id: str, reason: str) -> None:
+    found = skipped(data_dir)
+    found[file_id] = reason
+    data_dir.mkdir(parents=True, exist_ok=True)
+    tmp = data_dir / (SKIPPED_FILE + ".tmp")
+    tmp.write_text(json.dumps(found, ensure_ascii=False, indent=1), encoding="utf-8")
+    os.replace(tmp, data_dir / SKIPPED_FILE)
 
 
 def probe(path: Path) -> tuple[str, int]:
