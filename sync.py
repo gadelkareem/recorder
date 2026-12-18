@@ -1069,6 +1069,15 @@ def main() -> int:
     save_manifest(manifest)
     build_viewer(manifest)
 
+    # Optional: a text copy of every transcript in a Google Drive folder (see drive_export.py).
+    try:
+        import drive_export
+
+        drive_export.run(snapshot(manifest), read_transcript, LIBRARY, log)
+    except Exception as err:  # Drive being unreachable must not fail the run
+        failures.append(("Transcripts to Google Drive", str(err)))
+        log(f"Transcripts to Google Drive: {err}")
+
     entries = list(manifest.values())
     by = lambda source: sum(1 for e in entries if e.get("source") == source)
     missing = sum(1 for e in entries if e.get("source") not in ("plaud", "whisper"))

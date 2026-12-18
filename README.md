@@ -47,6 +47,10 @@ The recordings in the screenshots are invented examples.
   transcript, speakers, title, summary, tags. Of a video only the sound is kept. They keep
   the time they were recorded, and Apple Watch memos are labelled `watch`. See
   [Google Drive folder](#google-drive-folder-optional).
+- **Transcripts where your assistant can read them (optional).** A text-only copy of every
+  transcript, with an index and clock times on every line, kept up to date in a Google Drive
+  folder for assistants that cannot reach the library. See
+  [Transcripts in Google Drive](#transcripts-in-google-drive-optional).
 - **Name the speakers.** Rename "Speaker 1" to a person's name in the viewer; the
   transcript files change with it. See [Renaming speakers](#renaming-speakers).
 - **An MCP server**, so an AI assistant can search the library: on the same machine, or
@@ -141,6 +145,7 @@ Settings go in a `.env` file next to `docker-compose.yml`:
 | `PLAUD_TOKEN_DIR` | Folder with `tokens.json` (default `%USERPROFILE%\.plaud`). |
 | `WHISPER_MODEL`, `WHISPER_THREADS`, `WHISPER_DETECT_EVERY`, `DIARIZE` | As in the table below. |
 | `GDRIVE_FOLDER_ID`, `GDRIVE_REMOTE`, `GDRIVE_DEVICE`, `RCLONE_CONFIG_DIR` | Optional Google Drive source, see [Google Drive folder](#google-drive-folder-optional). |
+| `TRANSCRIPTS_REMOTE`, `TRANSCRIPTS_PATH` | Optional text copy of every transcript in Google Drive, see [Transcripts in Google Drive](#transcripts-in-google-drive-optional). |
 
 MCP server for an AI assistant on the same PC (the container must be running). Give your
 MCP client this command:
@@ -304,6 +309,56 @@ The feature is off until `GDRIVE_FOLDER_ID` is set. Downloads are done by
   is listed with the reason in `library/data/gdrive_skipped.json`. Remove its line there to
   try it again.
 - Deleting a file in Drive does not remove it from the library.
+
+## Transcripts in Google Drive (optional)
+
+The library lives on one computer. To let an AI assistant that cannot reach that computer
+(a cloud session, a phone app) read the transcripts, every run can keep a text copy of them
+in a Google Drive folder. Text only: no audio is uploaded.
+
+The folder is written for a reader who sees nothing else:
+
+- `README.md` explains the layout and how to read a file.
+- `INDEX.md` lists the months with counts and says when the copy was last updated.
+- `LATEST.md` lists the newest 60 recordings.
+- `YYYY-MM/_INDEX.md` lists every recording of that month: date, weekday, start time,
+  length, title, source, speakers, tags, file name.
+- `YYYY-MM/<name>.md` is one recording: date and weekday, start and end time with the time
+  zone, length, source and device, language, speakers, tags, the summary, and the transcript
+  with the clock time and the time since the start on every line, for example
+  `[10:54:12 | +00:00:12] **Speaker 1:** ...`.
+
+Set it up:
+
+1. Make a second rclone remote that may write, with the `drive.file` scope. With that scope
+   rclone can only see and change the files it uploaded itself, nothing else in your Drive:
+
+   ```
+   rclone config create gdrive-export drive scope=drive.file
+   ```
+
+   In Docker, make it the same way as the read-only remote in
+   [Google Drive folder](#google-drive-folder-optional), with this name and scope. Both
+   remotes live in the same rclone config file.
+2. Set `TRANSCRIPTS_REMOTE=gdrive-export` in `.env` (Docker) or the environment.
+3. Run a sync. rclone makes the folder (default name `Recorder transcripts`, in the top
+   level of the Drive) and the log prints its Drive folder id.
+
+| Variable | Meaning |
+| --- | --- |
+| `TRANSCRIPTS_REMOTE` | Name of the rclone remote to upload with. Empty: the feature is off. |
+| `TRANSCRIPTS_PATH` | Folder in that Drive (default `Recorder transcripts`). |
+
+- The folder is a mirror of the library: every run rewrites it, uploads only the files
+  that changed, and removes files that are no longer in the library (to Drive's bin).
+  Anything changed or added there by hand is replaced or removed, so give it a folder of
+  its own. Do not point it at a folder that holds other files.
+- The same text is kept in `library/export/`.
+- Tell your assistant where to look, for example: "Transcripts of my recordings are in the
+  Google Drive folder with id `<id>`. Read `README.md` there first, then `LATEST.md` or the
+  month's `_INDEX.md`, then open the recording's file."
+- Your transcripts are then stored with Google. Leave the feature off if that is not
+  acceptable for what you record.
 
 ## Renaming speakers
 
