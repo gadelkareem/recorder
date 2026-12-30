@@ -127,6 +127,38 @@ def test_recording_time_falls_back_to_the_drive_time(library, drive, monkeypatch
     assert manifest["gdrive-AAA111"]["start_utc"].startswith("2026-05-06T07:08:09")
 
 
+def test_recording_time_comes_from_the_name_before_the_drive_time(library, drive, monkeypatch):
+    monkeypatch.setattr(gdrive, "probe", lambda path: ("", 0))
+    drive["files"] = [drive_file("AAA111", "2026-04-05 16_23_09_1234567890.mp3", "m1")]
+    manifest = {}
+    sync.fetch_gdrive(manifest)
+    entry = manifest["gdrive-AAA111"]
+    assert entry["start_local"] == "2026-04-05 16:23"  # the name is local time
+    assert entry["base"].startswith("2026-04-05_1623_")
+
+
+def test_time_inside_the_file_beats_the_name(library, drive):
+    drive["files"] = [drive_file("AAA111", "2026-04-05 16_23_09.mp3", "m1")]
+    manifest = {}
+    sync.fetch_gdrive(manifest)
+    assert manifest["gdrive-AAA111"]["start_utc"].startswith("2026-03-04T08:15:00")
+
+
+@pytest.mark.parametrize("name, expected", [
+    ("2026-04-05 16_23_09_1234567890.mp3", "2026-04-05 16:23:09"),
+    ("2026-04-05T16-23-09.m4a", "2026-04-05 16:23:09"),
+    ("PXL_20260405_162309.mp4", "2026-04-05 16:23:09"),
+    ("2026-04-05.m4a", None),
+    ("2026-13-45 16_23_09.m4a", None),
+    ("Recording 10.m4a", None),
+    ("1234567890.mp3", None),
+    ("Camera 1-04052026-103115-103124.mp4", None),
+])
+def test_time_in_name(name, expected):
+    when = gdrive.time_in_name(name)
+    assert (when and when.strftime("%Y-%m-%d %H:%M:%S")) == expected
+
+
 def test_drive_recordings_join_the_passes_newest_first(library, drive):
     manifest = {
         "p": {"id": "p", "start_utc": "2026-09-01T00:00:00+00:00"},

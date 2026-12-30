@@ -297,7 +297,8 @@ The feature is off until `GDRIVE_FOLDER_ID` is set. Downloads are done by
 
 - A file is imported once: it is recognised by its Drive file id, and by its MD5 if the
   same audio is uploaded again. Files with the same name are separate recordings.
-- The recording time is the one stored inside the audio file; if the recorder wrote none,
+- The recording time is the one stored inside the audio file; if there is none, the date and
+  time in the file name (`2026-04-05 16_23_09`, read as local time); if there is none either,
   the file's modified time in Drive.
 - The viewer and the MCP server show these recordings as "From Google Drive" with the
   device label; searching for the label finds them.

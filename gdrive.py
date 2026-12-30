@@ -243,14 +243,30 @@ def _utc(text: str) -> datetime | None:
     return when if when.tzinfo else when.replace(tzinfo=timezone.utc)
 
 
+# A full date and time in a file name: "2026-04-05 16_23_09", "2026-04-05T16-23-09", "20260405_162309".
+NAME_TIME = re.compile(r"(?<!\d)(20\d\d)-?(\d\d)-?(\d\d)[ _T-]+(\d\d)[-_:.]?(\d\d)[-_:.]?(\d\d)(?!\d)")
+
+
+def time_in_name(name: str) -> datetime | None:
+    """The recording time a recorder put in the file name, read as local time (TZ); None if there is none."""
+    found = NAME_TIME.search(name)
+    if not found:
+        return None
+    try:
+        return datetime(*map(int, found.groups())).astimezone()
+    except (ValueError, OverflowError, OSError):  # digits that are not a date
+        return None
+
+
 def recording_for(item: dict, audio: Path) -> dict:
     """A record shaped like one from Plaud's list, so the rest of the pipeline is shared.
 
-    The recording time is the one stored inside the audio file; if the recorder wrote
-    none, the file's modified time in Drive.
+    The recording time is the one stored inside the audio file; if there is none,
+    the date and time in the file name; if there is none either, the file's modified time
+    in Drive (often just the upload time).
     """
     created, duration_ms = probe(audio)
-    when = _utc(created) or _utc(item.get("modified") or "") or datetime.now(timezone.utc)
+    when = _utc(created) or time_in_name(item["name"]) or _utc(item.get("modified") or "") or datetime.now(timezone.utc)
     return {
         "id": ID_PREFIX + item["id"],
         "name": Path(item["name"]).stem,
