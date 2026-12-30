@@ -156,16 +156,19 @@ docker exec -i recorder-sync python mcp_server.py
 ```
 
 MCP from another computer on the home network: the `mcp` service in `docker-compose.yml`
-serves the same read-only tools over HTTP at `http://<this PC>:8770/mcp` (for example
-`http://media.local:8770/mcp`). Every request needs `Authorization: Bearer <MCP_TOKEN>`; the
+serves the same read-only tools over HTTP at `http://<this PC>:8770/mcp`. Every request
+needs `Authorization: Bearer <MCP_TOKEN>`; the
 token is `MCP_TOKEN` in `.env` (at least 24 characters; without it the service does not
 start). `MCP_BIND=0.0.0.0` opens it to the home network (default: this PC only); `MCP_PORT`
-and `MCP_ALLOWED_HOSTS` change the port and the accepted host names. Plain HTTP, no login
+and `MCP_ALLOWED_HOSTS` change the port and the accepted host names. Only `localhost` and
+`127.0.0.1` are accepted by default, so add this PC's name or address for other computers, for
+example `MCP_ALLOWED_HOSTS=my-pc.local:*,localhost:*,127.0.0.1:*`. Plain HTTP, no login
 besides the token: never forward the port on the router.
 
-- Claude Code: `claude mcp add --transport http recorder http://media.local:8770/mcp --header "Authorization: Bearer <MCP_TOKEN>"`
-- Claude Desktop reads only stdio servers from its config file; bridge with
-  `npx mcp-remote http://media.local:8770/mcp --header "Authorization: Bearer ${MCP_TOKEN}"` (needs Node.js).
+- An AI client with HTTP support: add that address as a streamable HTTP server, with the
+  header `Authorization: Bearer <MCP_TOKEN>`.
+- An AI client that only starts stdio servers: bridge with
+  `npx mcp-remote http://<this PC>:8770/mcp --allow-http --header "Authorization: Bearer ${MCP_TOKEN}"` (needs Node.js).
 
 ## Windows without Docker
 

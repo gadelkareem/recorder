@@ -8,7 +8,7 @@ other login, so MCP_TOKEN is required: without it this does not start. It is pla
 never forward the port on the router. The server is read-only (same tools as stdio).
 
 MCP_TOKEN          the shared secret (put it in .env)
-MCP_ALLOWED_HOSTS  Host headers accepted, comma separated (default "media.local:*,localhost:*,127.0.0.1:*")
+MCP_ALLOWED_HOSTS  Host headers accepted, comma separated (default "localhost:*,127.0.0.1:*")
 MCP_PORT           default 8770
 """
 from __future__ import annotations
@@ -49,7 +49,7 @@ class BearerToken:
 
 def build_app(token: str):
     hosts = [h.strip() for h in os.environ.get(
-        "MCP_ALLOWED_HOSTS", "media.local:*,localhost:*,127.0.0.1:*").split(",") if h.strip()]
+        "MCP_ALLOWED_HOSTS", "localhost:*,127.0.0.1:*").split(",") if h.strip()]
     security = TransportSecuritySettings(enable_dns_rebinding_protection=True, allowed_hosts=hosts,
                                          allowed_origins=[])
     return BearerToken(mcp.streamable_http_app(transport_security=security), token)

@@ -52,7 +52,7 @@ services:
     environment:
       TZ: ${TZ:-Europe/Berlin}
       MCP_TOKEN: ${MCP_TOKEN:-}
-      MCP_ALLOWED_HOSTS: ${MCP_ALLOWED_HOSTS:-media.local:*,localhost:*,127.0.0.1:*}
+      MCP_ALLOWED_HOSTS: ${MCP_ALLOWED_HOSTS:-localhost:*,127.0.0.1:*}
     ports:
       # Plain HTTP with a token only. Never forward this port to the internet.
       - "${MCP_BIND:-127.0.0.1}:${MCP_PORT:-8770}:8770"
