@@ -146,6 +146,7 @@ Settings go in a `.env` file next to `docker-compose.yml`:
 | `WHISPER_MODEL`, `WHISPER_THREADS`, `WHISPER_DETECT_EVERY`, `DIARIZE` | As in the table below. |
 | `GDRIVE_FOLDER_ID`, `GDRIVE_REMOTE`, `GDRIVE_DEVICE`, `RCLONE_CONFIG_DIR` | Optional Google Drive source, see [Google Drive folder](#google-drive-folder-optional). |
 | `TRANSCRIPTS_REMOTE`, `TRANSCRIPTS_PATH` | Optional text copy of every transcript in Google Drive, see [Transcripts in Google Drive](#transcripts-in-google-drive-optional). |
+| `ALERT_WEBHOOK_URL`, `ALERT_AFTER_MINUTES` | Optional alert: when runs have failed for this long (default 30 minutes), POST `{"title", "message"}` as JSON to this address, for example a Home Assistant webhook that notifies your phone. Repeated daily, plus one message when it works again. It names only the kind of problem, never a recording. Treat the address as a secret. |
 
 MCP server for an AI assistant on the same PC (the container must be running). Give your
 MCP client this command:

@@ -28,6 +28,9 @@ services:
       # Optional: keep a text copy of every transcript in a Google Drive folder (README, Transcripts in Google Drive).
       TRANSCRIPTS_REMOTE: ${TRANSCRIPTS_REMOTE:-}
       TRANSCRIPTS_PATH: ${TRANSCRIPTS_PATH:-Recorder transcripts}
+      # Optional: a webhook to call when runs keep failing (README, Docker section).
+      ALERT_WEBHOOK_URL: ${ALERT_WEBHOOK_URL:-}
+      ALERT_AFTER_MINUTES: ${ALERT_AFTER_MINUTES:-30}
     volumes:
       - ./library:/app/library
       - models:/models

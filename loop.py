@@ -16,6 +16,8 @@ import time
 from datetime import datetime
 from pathlib import Path
 
+import alert
+
 ROOT = Path(__file__).resolve().parent
 LIBRARY = Path(os.environ.get("RECORDER_LIBRARY") or os.environ.get("PLAUD_LIBRARY") or ROOT / "library")
 LOG = LIBRARY / "auto.log"
@@ -41,14 +43,19 @@ def run_once() -> int:
             stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
             text=True, encoding="utf-8", errors="replace",
         )
+        lines = []
         for line in proc.stdout:
-            say(line.rstrip("\n"), log)
+            lines.append(line.rstrip("\n"))
+            say(lines[-1], log)
         code = proc.wait()
         if code == 2:
             say("LOGIN EXPIRED: log in to Plaud again on the PC (see README, Docker section). "
                 "Will retry at the next run.", log)
         elif code:
             say(f"Run ended with exit code {code}.", log)
+        note = alert.after_run(code, lines, LIBRARY / "data")
+        if note:
+            say(note, log)
         return code
 
 
